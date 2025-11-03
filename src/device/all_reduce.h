@@ -30,6 +30,24 @@ namespace {
       (tid, nthreads, &ring->prev, &ring->next, work->sendbuff, work->recvbuff, work->redOpArg, 0, 0, 0, work);
 
     for (ssize_t elemOffset = 0; elemOffset < channelCount; elemOffset += loopCount) {
+      // EXPERIMENT 1: Track Rank 1 progress to see if it hangs waiting for Rank 0
+      if (ncclShmem.comm.rank == 1 && ncclShmem.channelId == 0 && tid == 0) {
+        // Print every 10% progress
+        if (elemOffset == 0 || (elemOffset % (channelCount / 10)) < loopCount) {
+          printf("[RANK 1 PROGRESS] Channel 0: elemOffset=%ld / channelCount=%ld (%.1f%%) - Still running\n",
+                 elemOffset, channelCount, 100.0 * elemOffset / channelCount);
+        }
+      }
+
+      // FAULT INJECTION: Crash rank 0 GPU at ~50% progress through all_reduce
+      // Only crash channel 0 to reduce output noise
+      if (ncclShmem.comm.rank == 0 && ncclShmem.channelId == 0 &&
+          elemOffset >= channelCount / 2 && tid == 0) {
+        printf("[FAULT INJECTION] Rank 0 Channel 0 crashing at elemOffset=%ld / channelCount=%ld (%.1f%%)\n",
+               elemOffset, channelCount, 100.0 * elemOffset / channelCount);
+        __trap();  // Immediate kernel termination
+      }
+
       ssize_t remCount = channelCount - elemOffset;
       ssize_t chunkOffset;
 
